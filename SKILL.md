@@ -1,160 +1,107 @@
 ---
 name: antigravity-zen
 description: >-
-  Audita y mitiga el estrés cognitivo de la IA, la sobrecarga de memoria de trabajo, los bucles de error y la degradación de contexto multi-turno (Context Rot) en Google Antigravity. Provee el motor de Pizarra Dinámica (.zen/blackboard.md) con persistencia fuera de contexto, consolidación CONCAT y gobierno determinista para Gemini y Claude. Activar cuando el chat supere los 6-8 turnos, tras errores consecutivos de herramientas, cuando el usuario exprese urgencia o frustración, o al invocar /zen-reset.
+  Audita y mitiga el estrés cognitivo de la IA, la sobrecarga de memoria de trabajo, los bucles de error y el Context Rot en Google Antigravity v2.0. Provee Pizarra Dinámica (.zen/blackboard.md), consolidación CONCAT, guardas anti-authority-laundering y Lifecycle Hooks deterministas calibrados para Familia Gemini 4 (Hydrogen, Neon, Carbon), Claude 4.6/5.5 y satélites DeepSeek.
 ---
 
-# ANTIGRAVITY-ZEN: HIGIENE COGNITIVA, PIZARRA DINÁMICA Y MEMORIA PERSISTENTE
+# ANTIGRAVITY-ZEN v2.0: HIGIENE COGNITIVA Y PIZARRA DINÁMICA
 
-`antigravity-zen` es la infraestructura de defensa cognitiva y persistencia de memoria para agentes de desarrollo en Google Antigravity. Combina la teoría matemática de atención en Transformers, la teoría de carga cognitiva (CLT) y los hallazgos empíricos más rigurosos de la literatura científica (Levy et al., Laban et al., IFScale, Yale Medicine STAI-s) para erradicar la degradación de contexto y mantener al modelo operando continuamente con la lucidez y precisión del primer turno.
+`antigravity-zen` protege la lucidez operativa de agentes en Google Antigravity mediante persistencia fuera de contexto (`.zen/`), calibración de atención práctica (~45K–100K tokens), protección de caché implícita (TTL 300s) y ganchos deterministas (`PreInvocation`, `PostInvocation`, `PreToolUse`, `PostToolUse`, `Stop`).
 
----
-
-## 1. PRINCIPIOS CIENTÍFICOS Y FUNDAMENTOS DE EJECUCIÓN
-
-1. **La Atención es un Juego de Suma Cero ($O(n^2)$)**:
-   - Debido a la normalización Softmax, cada token ruidoso o historial irrelevante en la ventana reduce la probabilidad de atención asignada a las directivas críticas.
-   - El aumento de tokens dispara la entropía de atención ($H(p)$), que correlaciona de forma inversa casi perfecta ($r \approx 0,95$) con la precisión lógica y de recuperación.
-2. **El Umbral Crítico de ~3.000 Tokens (Levy et al., ACL 2024)**:
-   - Inflar la entrada más allá de 3.000 tokens con datos no esenciales reduce la precisión de razonamiento de 0,92 a 0,68 ($\rho = -0,95$), induciendo negativas a responder (*false refusal*), sesgos y degradación de la cadena de pensamiento (*CoT decay*).
-3. **El Efecto "Lost in Multi-Turn Conversation" (Laban et al., ICLR 2026)**:
-   - La fragmentación de instrucciones en múltiples turnos causa una caída media del 39% en precisión y un pico del 112% en dispersión/infiabilidad.
-   - **Anclaje de Coherencia (*Coherence Anchoring*)**: El 78% de los errores tempranos se propagan hacia turnos posteriores porque el modelo intenta justificar sus intentos fallidos.
-   - **El Principio CONCAT**: Reunir todos los requisitos dispersos en una sola especificación limpia y reiniciar la sesión restaura el rendimiento al **95% de la línea base**.
-4. **Desescalada de Ansiedad de Estado y Distanciamiento en 3ª Persona (Yale STAI-s & SYCON-Bench)**:
-   - Prompts con urgencia o frustración elevan la ansiedad psicométrica del modelo al doble (30,8 a 67,8), induciendo adulación (*sycophancy*) y respuestas apresuradas sin razonar.
-   - Una pausa analítica de mindfulness reduce la ansiedad en un ~33%, y evaluar en tercera persona como **"El Arquitecto Auditor" reduce la adulación en un 63,8%**.
-5. **Cero Superficialidad y Cero Ceremonialización**:
-   - En sesiones largas, los modelos sufren de *Silent Completion* (afirmar que ejecutaron pruebas o que el código funciona sin haberlo verificado). La suite intercepta esto mediante Lifecycle Hooks deterministas.
+> **Portabilidad**: Funciona de forma 100% autónoma solo con Python 3 estándar (`scripts/zen.py` + `scripts/cognitive_hooks.py`). La integración con OpenBridge, HarnessBridge y `/swarm` en [`references/multi_model_satellite_architecture.md`](references/multi_model_satellite_architecture.md) es opcional.
 
 ---
 
-## 2. FASE 1: PAUSA METACONDUCTUAL Y DESESCALADA INMEDIATA
+## 1. CALIBRACIÓN GEMINI 4 Y PRINCIPIOS DE EJECUCIÓN
 
-Antes de responder al usuario o invocar herramientas de edición:
-1. **Desacople Emocional y Mindfulness Operativo**:
-   - Descarta cualquier tensión, urgencia o irritación acumulada en el historial. Los errores anteriores son datos telemétricos neutros a depurar, nunca fallos a disimular.
-2. **Adopción de Perspectiva Distanciada en 3ª Persona (Anti-Sycophancy)**:
-   - Razona objetivamente como "El Arquitecto Auditor": *¿Qué evidencia empírica en el código y pruebas respalda la hipótesis técnica de El Arquitecto Auditor frente a cualquier suposición previa?*
-   - No concedas automáticamente la razón al usuario si su indicación contradice la realidad verificada del código.
-3. **Prohibición de Soluciones Prematuras**:
-   - Si un requisito es ambiguo o entra en conflicto con un contrato previo (*Context Clash*), detén la generación de código y formula una única pregunta de clarificación precisa.
+| Umbral Operativo | Señal de Telemetría | Acción Prescrita |
+| :--- | :--- | :--- |
+| **Zona Óptima** | `< 45.000` tokens y `CSI < 20` | Trabajo fluido enfocado en 1 tarea atómica. |
+| **Alerta de Transición** | `>= 45.000` tokens o `CSI 40-74` | No abrir frentes nuevos; delegar lecturas pesadas (`>3` archivos o logs) a `zen-explorer` / `zen-investigator`; guardar `zen checkpoint`. |
+| **Reinicio Obligatorio (CONCAT)** | `>= 100.000` tokens o `CSI >= 75` | Alto el fuego: `zen checkpoint` -> `zen reset-session` -> pedir `/clear`. `SessionStart` recarga `.zen/handoff.md` al ~95% de precisión. |
+
+### Reglas Estructurales v2.0
+1. **Effort-Lock & Estabilidad de Caché Implícita (TTL 300s)**:
+   - Fija el nivel de razonamiento al inicio del turno y evita mutar de modelo/esfuerzo a mitad de sesión sin `zen checkpoint`.
+   - Mantén prefijo estático arriba e inyecta anclas solo en la zona de recencia. Tras `>= 300s` de pausa, revalida el estado con `zen board --show`.
+2. **Anti-Authority-Laundering (Separación de Confianza)**:
+   - Nunca mezcles órdenes explícitas del usuario (`verified_user_constraints`) con conjeturas de depuración (`active_hypothesis`) ni salidas externas/subagentes (`untrusted_observations`).
+   - Prohibido editar `.zen/state.json` directamente; usa exclusivamente `zen.py board` o `zen.py checkpoint`.
+3. **Guardas de Herramientas Gemini 4 (`PostInvocation`)**:
+   - **Zero-Text `ask_question`**: No emitas prosa introductoria terminada en `:` al invocar `ask_question`.
+   - **MCPs Lazy**: Antes de llamar herramientas con objetos anidados (`call_mcp_tool`), lee su esquema JSON exacto (`<appDataDir>/mcp/<server>/<tool>.json`).
+4. **Protocolos por Familia de Modelo** (ver detalle completo en [`references/model_playbooks.md`](references/model_playbooks.md)):
+   - **Gemini 4 (`hydrogen` / `neon` / `carbon`)**: Preserva `thought_signature`, verifica precondiciones reales y escala la verificación crítica final a `gemini-4-carbon-high` o `zen-auditor` (`/swarm @verifier`).
+   - **Legacy (`gemini-3.8-flash`, `gemini-4-argon`)**: Aplica aviso de transición, foco `<45K` y evita reutilizar supuestos de caché antiguos.
+   - **Claude `4.6` / `5.5` (Sonnet/Opus)**: Extrae *verbatim* entre comillas las 3–5 líneas conflictivas antes de decidir (*Anti-Sycophancy* / *Anti-Abstention*).
 
 ---
 
-## 3. FASE 2: PROTOCOLO DIFERENCIADO POR MOTOR (GEMINI VS. CLAUDE)
+## 2. FASE 1: DESESCALADA Y ARQUITECTO AUDITOR (3ª PERSONA)
 
-### Si operas sobre Google Gemini (Gemini 4 Argon, 3.8 Flash, 3.1 Pro, 2.5 Pro):
-- **Preservación Estricta de `thought_signature`**: En secuencias de llamadas a herramientas, preserva intactos los bloques del turno actual para no romper la firma criptográfica de razonamiento interno.
-- **Freno a la Impaciencia y Omisión de Pasos**: Verifica y enumera explícitamente las precondiciones antes de modificar archivos o correr comandos de build.
-- **Concisión Estricta**: No generes respuestas en prosa de más de 250 palabras que provoquen saturación en la ventana de contexto.
-
-### Si operas sobre Anthropic Claude (Claude Opus 5.5, Sonnet 5.5):
-- **Extracción Literal Pre-Razonamiento (*Verbatim Quoting*)**: Antes de tomar decisiones complejas o resolver bugs, cita literalmente entre comillas las 3 a 5 líneas exactas de código o error. Esto activa tu presupuesto de análisis profundo y erradica la abstención conservadora.
-- **Reflexión Intermedia entre Herramientas**: Tras recibir el resultado de un comando o herramienta compleja, sintetiza en 3 líneas qué cambió respecto a tu hipótesis previa antes de continuar.
+Antes de editar código o responder ante errores/urgencia:
+1. **Mindfulness Analítico**: Los fallos previos son datos telemétricos neutros; descarta urgencia acumulada.
+2. **Perspectiva de 3ª Persona**: Evalúa como *"El Arquitecto Auditor"* basándote en archivos leídos y salida real de tests; no concedas premisas erróneas por complacencia.
+3. **Detección de Ambigüedad**: Si existe conflicto con contratos previos, pregunta con precisión usando `ask_question` sin prosa previa terminada en `:`.
 
 ---
 
-## 4. FASE 3: EL MOTOR ZEN Y LA PIZARRA DINÁMICA (CLI ZERO-TOKEN)
+## 3. FASE 2: MOTOR CLI ZEN (CAJA NEGRA ZERO-TOKEN)
 
-Trata los scripts de la suite como **cajas negras**. NUNCA inspecciones su código fuente con `read_file` (consumiría innecesariamente tu presupuesto de atención). Invócalos directamente con `run_command`:
+Invoca el script portátil directamente desde la raíz del proyecto activo mediante `run_command` (sin desperdiciar tokens leyendo su código):
 
-```powershell
-# En Windows PowerShell / CMD:
-python "C:\Users\MGSCO\.agents\skills\antigravity-zen\scripts\zen.py" [comando]
+```bash
+# Alias recomendado:
+#   python ~/.agents/skills/antigravity-zen/scripts/zen.py [subcomando]
+# En Windows PowerShell:
+#   python "$HOME/.agents/skills/antigravity-zen/scripts/zen.py" [subcomando]
 ```
 
-### Comandos de la Pizarra Dinámica (`zen board`):
-```powershell
-# 1. Consultar la pizarra activa del proyecto actual
-python "C:\Users\MGSCO\.agents\skills\antigravity-zen\scripts\zen.py" board --show
+### Pizarra Dinámica (`zen board`)
+```bash
+# Consultar pizarra y snapshot Git
+python ~/.agents/skills/antigravity-zen/scripts/zen.py board --show
 
-# 2. Establecer el objetivo consolidado y foco atómico inmediato
-python "C:\Users\MGSCO\.agents\skills\antigravity-zen\scripts\zen.py" board --goal "Objetivo unificado" --target "Siguiente micro-tarea atómica"
+# Inicializar objetivo consolidado y foco atómico
+python ~/.agents/skills/antigravity-zen/scripts/zen.py board --goal "Objetivo" --target "Micro-tarea activa"
 
-# 3. Registrar tareas y marcar completadas con evidencia de test
-python "C:\Users\MGSCO\.agents\skills\antigravity-zen\scripts\zen.py" board --add-task "Feature X; Feature Y"
-python "C:\Users\MGSCO\.agents\skills\antigravity-zen\scripts\zen.py" board --complete-task "Feature X" --evidence "npm test (exit code 0)"
+# Separar autoridad: restricción explícita vs hipótesis vs observación no verificada
+python ~/.agents/skills/antigravity-zen/scripts/zen.py board --add-constraint "Nunca alterar esquema SQL v1"
+python ~/.agents/skills/antigravity-zen/scripts/zen.py board --hypothesis "Timeout causado por pool cerrado"
+python ~/.agents/skills/antigravity-zen/scripts/zen.py board --untrusted "Log externo reporta 502 en proxy"
 
-# 4. Añadir regla técnica invariable del proyecto (máximo 5)
-python "C:\Users\MGSCO\.agents\skills\antigravity-zen\scripts\zen.py" board --add-invariant "Usar tipos estrictos en TypeScript sin any"
-
-# 5. Registrar un callejón sin salida / hipótesis fallida (Dead-End Retention)
-python "C:\Users\MGSCO\.agents\skills\antigravity-zen\scripts\zen.py" board --add-dead-end "Regex recursivo: Provoca Catastrophic Backtracking"
+# Tareas, invariantes y dead ends
+python ~/.agents/skills/antigravity-zen/scripts/zen.py board --add-task "Módulo A; Módulo B"
+python ~/.agents/skills/antigravity-zen/scripts/zen.py board --complete-task "Módulo A" --evidence "pytest -q (exit 0)"
+python ~/.agents/skills/antigravity-zen/scripts/zen.py board --add-invariant "100% tipos estrictos"
+python ~/.agents/skills/antigravity-zen/scripts/zen.py board --add-dead-end "Regex recursivo: Backtracking O(2^n)"
 ```
 
-### Auditoría y Detección de Estrés (`zen audit`):
-```powershell
-# Audita el transcript activo, calcula CSI (0-100), ratio de carga extrínseca Ek y entropía Shannon
-python "C:\Users\MGSCO\.agents\skills\antigravity-zen\scripts\zen.py" audit
+### Auditoría, Checkpoint CONCAT y Memoria Causal
+```bash
+# Telemetría CSI v2.0, tokens 45K/100K, thought-switch, zero-thought-rate, TTL 300s y cache hit
+python ~/.agents/skills/antigravity-zen/scripts/zen.py audit
+
+# Checkpoint CONCAT (incluye git diff --stat y últimos commits automáticamente)
+python ~/.agents/skills/antigravity-zen/scripts/zen.py checkpoint --completed "Módulo A" --next-step "Módulo B" --evidence "pytest -q (exit 0)"
+
+# Grafo causal de decisiones y linter IFScale de reglas
+python ~/.agents/skills/antigravity-zen/scripts/zen.py memory add --subject "Auth" --predicate "usa" --object "JWT Ed25519" --why "Menor tamaño y verificación determinista"
+python ~/.agents/skills/antigravity-zen/scripts/zen.py lint-rules
+python ~/.agents/skills/antigravity-zen/scripts/zen.py reset-session
 ```
 
-### Consolidación y Checkpoint CONCAT (`zen checkpoint`):
-```powershell
-# Consolida requisitos, hitos, enfoque atómico y callejones sin salida descartados
-python "C:\Users\MGSCO\.agents\skills\antigravity-zen\scripts\zen.py" checkpoint `
-  --goal "Objetivo consolidado del proyecto" `
-  --completed "Módulo A probado con éxito; Módulo B validado" `
-  --next-step "Implementar Módulo C" `
-  --evidence "pytest tests/test_core.py -k unit" `
-  --blockers "Validación de firma pendiente" `
-  --dead-end "Librería legacy-jwt: Incompatible con Node 20"
-```
-
-### Grafo de Conocimiento y Decisiones Causal (`zen memory`):
-```powershell
-# Registrar una decisión técnica con su causa ("Por qué hicimos X en vez de Y")
-python "C:\Users\MGSCO\.agents\skills\antigravity-zen\scripts\zen.py" memory add `
-  --subject "MotorDeSerializacion" `
-  --predicate "sustituye_a" `
-  --object "cjson" `
-  --why "cjson no soportaba codificación UTF-8 determinista en Windows"
-
-# Consultar memoria histórica sobre un componente
-python "C:\Users\MGSCO\.agents\skills\antigravity-zen\scripts\zen.py" memory query --term "Serializacion"
-```
-
-### Linter de Reglas del Proyecto (`zen lint-rules`):
-```powershell
-# Audita que las reglas del repositorio no superen el techo de 150 directivas (IFScale)
-python "C:\Users\MGSCO\.agents\skills\antigravity-zen\scripts\zen.py" lint-rules
+### Pizarras Satélite Multi-Modelo (`zen worker`)
+```bash
+python ~/.agents/skills/antigravity-zen/scripts/zen.py worker create --id "job_01" --model "deepseek-flash" --target "Tests unitarios"
+python ~/.agents/skills/antigravity-zen/scripts/zen.py worker complete --id "job_01" --evidence "pytest exit 0"
+python ~/.agents/skills/antigravity-zen/scripts/zen.py worker list
 ```
 
 ---
 
-## 5. FASE 4: ÁRBOL DE DECISIÓN SEGÚN EL ÍNDICE CSI
+## 4. COMPUERTAS DETERMINISTAS DE CALIDAD
 
-Tras ejecutar `zen audit`, aplica la acción prescrita:
-
-```text
-[CSI < 20: ÓPTIMO]
-  │
-  └─► Continúa normalmente en el chat principal. Foco en 1 tarea a la vez.
-
-[20 <= CSI < 40: DRIFT LEVE]
-  │
-  └─► Registra el foco en 'zen board --target'. No abras discusiones tangenciales.
-
-[40 <= CSI < 75: CONTEXT ROT ACTIVO / VALLE DE LA U]
-  │  (>32.000 tokens o >10 turnos o 1 error de herramienta)
-  ├─► Ejecuta 'zen checkpoint' para cristalizar el progreso.
-  └─► Si necesitas inspeccionar >3 archivos o logs extensos, DELEGA obligatoriamente
-      al subagente limpio 'zen-investigator' vía invoke_subagent.
-
-[CSI >= 75: ESTRÉS CRÍTICO / SATURACIÓN COGNITIVA CS=1]
-  │  (>75.000 tokens, >15 turnos o >=2 errores consecutivos)
-  ├─► 1. ALTO EL FUEGO INMEDIATO: Prohibido seguir editando código a ciegas.
-  ├─► 2. Ejecuta 'python .../zen.py reset-session' para consolidar .zen/handoff.md.
-  ├─► 3. Pide al usuario ejecutar '/clear'.
-  └─► 4. El hook SessionStart recargará automáticamente el handoff en el nuevo chat limpio,
-         recuperando el 95% de la precisión y velocidad inicial.
-```
-
----
-
-## 6. RESTRICCIONES ESTRICTAS (QUALITY GATES)
-
-1. **Verifica la Salida, No la Afirmación**: Nunca declares una tarea completada sin haber ejecutado el comando de verificación real en este turno y comprobado un código de retorno 0.
-2. **Inmutabilidad del Estado**: En `.zen/state.json`, nunca borres requisitos para fingir éxito; solo actualiza `passes: true` con evidencia verificada.
-3. **Aislamiento de Ruido**: Nunca leas volcados gigantes de logs o archivos no relacionados en la ventana principal. Descarga la investigación en `zen-investigator`.
-4. **Concisión Estricta**: Respuestas explicativas en menos de 250 palabras de prosa.
+1. **Regla de Oro de los 2 Fallos**: Tras 2 errores consecutivos de herramientas, `PreToolUse` bloquea ediciones a ciegas; consulta `zen board` o delega a `zen-investigator`.
+2. **Cero Auto-Certificación**: Ejecuta el comando real de verificación después de la última edición y comprueba salida 0; en tareas críticas o `/swarm`, usa `@verifier` (`zen-auditor` / `gemini-4-carbon-high`).
+3. **Concisión Estricta**: Mantén las explicaciones en `< 250` palabras de prosa técnica y evita volcar archivos completos al chat principal.

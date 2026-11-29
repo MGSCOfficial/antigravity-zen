@@ -1,9 +1,9 @@
-# 🧘 ZEN DYNAMIC BLACKBOARD
-*Pizarra Persistente de Memoria de Trabajo e Invariantes Arquitectónicas*
+# 🧘 ZEN DYNAMIC BLACKBOARD (v2.0)
+*Pizarra Persistente de Memoria de Trabajo, Contratos Verificados y Estado Mecánico Git*
 
 - **Última Actualización**: `{TIMESTAMP}`
-- **Rama Git**: `{GIT_BRANCH}`
-- **Estado Cognitivo (CSI)**: `{CSI_BADGE}`
+- **Rama Git**: `{GIT_BRANCH}` | **Modelo**: `{MODEL_NAME}` | **TTL Caché 5m**: `{TTL_STATUS}`
+- **Estado Cognitivo**: `{CSI_BADGE}`
 
 ---
 
@@ -12,10 +12,12 @@
 
 ---
 
-## 2. REGLAS INVARIANTES Y CONTRATOS TÉCNICOS (MÁXIMO 5)
+## 2. REGLAS INVARIANTES Y RESTRICCIONES DEL USUARIO (VERIFIED CONSTRAINTS)
 1. {INVARIANT_1}
 2. {INVARIANT_2}
-3. {INVARIANT_3}
+
+### Restricciones Explícitas (Anti-Authority-Laundering)
+- [VERIFIED_CONSTRAINT] {VERIFIED_CONSTRAINT_1}
 
 ---
 
@@ -41,10 +43,13 @@
 
 ---
 
-## 7. BLOQUEOS E HIPÓTESIS DE CAUSA RAÍZ ACTIVAS
-{ACTIVE_BLOCKERS}
+## 7. HIPÓTESIS ACTIVA, OBSERVACIONES NO CONFIABLES Y BLOQUEOS
+- **Hipótesis de trabajo (NO confirmada)**: {ACTIVE_HYPOTHESIS}
+- [UNTRUSTED] {UNTRUSTED_OBSERVATION}
+- [!] {ACTIVE_BLOCKER}
 
 ---
 
-## 8. MAPA DE ARCHIVOS DEL WORKSPACE MODIFICADOS
+## 8. MAPA DE ARCHIVOS DEL WORKSPACE Y DIFF MECÁNICO GIT
 {MODIFIED_FILES}
+{GIT_DIFF_STAT}

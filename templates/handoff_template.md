@@ -5,6 +5,9 @@
 ## 1. Verified Passing Milestones (DO NOT RE-IMPLEMENT)
 {VERIFIED_MILESTONES}
 
+## 1b. Verified User Constraints
+{VERIFIED_USER_CONSTRAINTS}
+
 ## 2. Active Next Atomic Target (FOCUS ONLY HERE)
 - [ ] {NEXT_ATOMIC_STEP}
 
@@ -14,5 +17,6 @@
 ## 4. Active Root-Cause Hypotheses & Blockers
 {ACTIVE_BLOCKERS}
 
-## 5. Modified Workspace Files
+## 5. Modified Workspace Files & Mechanical Git Snapshot
 {MODIFIED_FILES}
+{GIT_DIFF_STAT}

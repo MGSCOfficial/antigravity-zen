@@ -1,28 +1,30 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "antigravity-zen",
-  "displayName": "Cognitive Hygiene and Dynamic Blackboard",
-  "version": "1.0.0",
-  "description": "Previene el estrés cognitivo, la degradación de atención multi-turno y el context rot en Gemini y Claude mediante hooks deterministas, pizarra dinámica y consolidación CONCAT.",
+  "displayName": "Antigravity Zen: Cognitive Hygiene & Dynamic Blackboard",
+  "version": "2.0.0",
+  "description": "Previene el estrés cognitivo, la degradación de atención multi-turno (45K/100K) y el lavado de autoridad en Gemini 4 (Hydrogen/Neon/Carbon) y Claude 4.6/5.5 mediante hooks deterministas (incluyendo PostInvocation), pizarra dinámica y consolidación CONCAT.",
   "suggestedPrompts": [
-    "Ejecuta zen audit para evaluar el estrés del contexto actual",
-    "Consulta la pizarra dinámica con zen board",
-    "Genera un checkpoint consolidado CONCAT para limpiar el contexto con zen checkpoint",
-    "Delega la exploración profunda de este bug al subagente zen-investigator"
+    "Ejecuta zen audit para evaluar el estrés cognitivo y métricas Gemini 4 de la sesión",
+    "Consulta la pizarra dinámica y el diff mecánico con zen board --show",
+    "Genera un checkpoint consolidado CONCAT antes de limpiar el contexto con zen checkpoint",
+    "Delega la exploración profunda de este bug al subagente zen-investigator o zen-explorer"
   ],
   "author": {
-    "name": "MGSCO & AI Cognitive Architecture",
-    "url": "https://antigravity.google/docs"
+    "name": "MGSC",
+    "url": "https://github.com/MGSCOfficial/antigravity-zen"
   },
-  "license": "Apache-2.0",
+  "license": "MIT",
   "keywords": [
     "context-rot",
     "cognitive-load",
     "blackboard",
     "mindfulness",
     "compaction",
-    "gemini",
+    "gemini-4",
     "claude",
-    "hooks"
+    "hooks",
+    "post-invocation",
+    "prompt-caching"
   ]
 }

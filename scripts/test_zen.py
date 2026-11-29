@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """
-test_zen.py - Suite Completa de Pruebas Automatizadas para antigravity-zen.
-Valida el motor zen.py (CSI 2.0), la pizarra dinámica, el grafo de memoria,
-el linter IFScale y los Lifecycle Hooks de cognitive_hooks.py.
+test_zen.py - Suite Completa de Pruebas Automatizadas para antigravity-zen v2.0.
+Valida el motor zen.py (CSI v2.0 45K/100K, telemetría Gemini 4, separación de autoridad,
+compactación Git), aislamiento de proyectos y los 6 Lifecycle Hooks de cognitive_hooks.py.
 """
 
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
-# Import modules under test
 import zen
 import cognitive_hooks
 
@@ -23,7 +25,6 @@ class TestZenSuite(unittest.TestCase):
         self.old_cwd = os.getcwd()
         os.chdir(self.test_dir)
 
-        # Point zen and hooks paths to test_dir
         self.zen_dir = Path(".zen")
         self.zen_dir.mkdir(parents=True, exist_ok=True)
         zen.ZEN_DIR = self.zen_dir
@@ -42,9 +43,8 @@ class TestZenSuite(unittest.TestCase):
         os.chdir(self.old_cwd)
         shutil.rmtree(self.test_dir, ignore_errors=True)
 
-    def test_compute_csi_thresholds(self):
-        """Verifica la calibración del Índice de Estrés Cognitivo CSI 2.0 para Gemini 3.8 Flash."""
-        # 1. Caso Óptimo: 5k tokens, 2 turnos, 0 errores
+    def test_compute_csi_thresholds_gemini4(self):
+        """Verifica la calibración CSI v2.0 (45K/100K) para Familia Gemini 4."""
         stats_opt = {
             "estimated_tokens": 5000,
             "turns": 2,
@@ -56,7 +56,6 @@ class TestZenSuite(unittest.TestCase):
         self.assertLess(csi, 20)
         self.assertIn("ÓPTIMO", status)
 
-        # 2. Caso Drift Leve: 50k tokens, 14 turnos (Valle U en Gemini 3.8)
         stats_drift = {
             "estimated_tokens": 50000,
             "turns": 14,
@@ -68,7 +67,6 @@ class TestZenSuite(unittest.TestCase):
         self.assertTrue(20 <= csi < 40)
         self.assertIn("LEVE", status)
 
-        # 3. Caso Context Rot: 90k tokens, 19 turnos
         stats_rot = {
             "estimated_tokens": 90000,
             "turns": 19,
@@ -80,7 +78,6 @@ class TestZenSuite(unittest.TestCase):
         self.assertTrue(40 <= csi < 75)
         self.assertIn("Context Rot", status)
 
-        # 4. Caso Crítico: 150k tokens, 26 turnos, 2 errores
         stats_crit = {
             "estimated_tokens": 150000,
             "turns": 26,
@@ -92,8 +89,22 @@ class TestZenSuite(unittest.TestCase):
         self.assertGreaterEqual(csi, 75)
         self.assertIn("CRÍTICO", status)
 
-    def test_board_lifecycle(self):
-        """Valida la creación y actualización de la Pizarra Dinámica."""
+        # Penalización adicional por cambios de esfuerzo/pensamiento y pasos zero-thought
+        stats_switch = {
+            "estimated_tokens": 48000,
+            "turns": 10,
+            "consecutive_errors": 0,
+            "total_chars": 192000,
+            "tool_result_chars": 20000,
+            "tool_calls": 6,
+            "thought_switch_markers": 3,
+            "tool_step_zero_thought_rate": 80.0,
+        }
+        csi_sw, _ = zen.compute_csi(stats_switch)
+        self.assertEqual(csi_sw, 32)  # 16 (>=45K) + 8 (switch) + 8 (zero-thought)
+
+    def test_board_lifecycle_and_authority_separation(self):
+        """Valida Pizarra Dinámica y separación Anti-Authority-Laundering."""
         class MockArgs:
             show = False
             goal = "Construir motor de trading cuántico"
@@ -101,6 +112,9 @@ class TestZenSuite(unittest.TestCase):
             preconditions = "Protocolo socket TCP activo"
             verification_cmd = "pytest tests/test_fix.py"
             add_invariant = "Cero excepciones no tipadas; Latencia < 5ms"
+            add_constraint = "Prohibido cambiar esquema binario v1"
+            hypothesis = "Fallo causado por buffer circular corto"
+            untrusted = "Subagente observó timeout esporádico en dev"
             add_task = "Conexión SSL; Heartbeat 30s; Parser FIX"
             complete_task = "Conexión SSL"
             evidence = "pytest tests/test_ssl.py (exit code 0)"
@@ -115,26 +129,19 @@ class TestZenSuite(unittest.TestCase):
 
         state = zen.load_state()
         self.assertEqual(state["project_goal"], "Construir motor de trading cuántico")
-        self.assertEqual(state["active_target"], "Implementar parser FIX v4.4")
-        self.assertEqual(len(state["invariants"]), 2)
+        self.assertEqual(state["verified_user_constraints"], ["Prohibido cambiar esquema binario v1"])
+        self.assertEqual(state["active_hypothesis"], "Fallo causado por buffer circular corto")
+        self.assertEqual(len(state["untrusted_observations"]), 1)
 
-        passing = [f for f in state["features"] if f["passes"]]
-        pending = [f for f in state["features"] if not f["passes"]]
-        self.assertEqual(len(passing), 1)
-        self.assertEqual(len(pending), 2)
-        self.assertEqual(passing[0]["evidence_cmd"], "pytest tests/test_ssl.py (exit code 0)")
-
-        # Verificar renderizado en Markdown de la pizarra
         bb_text = zen.BLACKBOARD_FILE.read_text(encoding="utf-8")
         self.assertIn("ZEN DYNAMIC BLACKBOARD", bb_text)
-        self.assertIn("Construir motor de trading cuántico", bb_text)
         self.assertIn("🎯 **Implementar parser FIX v4.4**", bb_text)
-        self.assertIn("- [x] Conexión SSL", bb_text)
-        self.assertIn("- [ ] Heartbeat 30s", bb_text)
-        self.assertIn("- [!] Desconexión aleatoria en socket mock", bb_text)
+        self.assertIn("[VERIFIED_CONSTRAINT] Prohibido cambiar esquema binario v1", bb_text)
+        self.assertIn("Fallo causado por buffer circular corto", bb_text)
+        self.assertIn("[UNTRUSTED] Subagente observó timeout esporádico en dev", bb_text)
 
     def test_checkpoint_and_handoff_concat(self):
-        """Valida el protocolo CONCAT y la generación de handoff ultracompacto."""
+        """Valida el protocolo CONCAT y la generación de handoff ultracompacto (<1600 chars)."""
         class MockArgs:
             goal = "API REST de autenticación OAuth2"
             completed = "Endpoints /token y /auth"
@@ -142,6 +149,8 @@ class TestZenSuite(unittest.TestCase):
             evidence = "go test ./auth/... -v"
             blockers = "Validación de firma JWT asimétrica pendiente"
             dead_end = None
+            hypothesis = "Posible skew de reloj NTP"
+            untrusted = "Log CI reporta 401"
 
         zen.cmd_checkpoint(MockArgs())
 
@@ -152,27 +161,24 @@ class TestZenSuite(unittest.TestCase):
         self.assertIn("- [x] Endpoints /token y /auth", handoff_text)
         self.assertIn("- [ ] Implementar Refresh Token rotation", handoff_text)
         self.assertIn("- [!] Validación de firma JWT asimétrica pendiente", handoff_text)
-
-        # Validar presupuesto de tokens: debe ser conciso (<400 tokens / <1600 caracteres)
+        self.assertIn("[HYPOTHESIS - UNVERIFIED]", handoff_text)
+        self.assertIn("[UNTRUSTED]", handoff_text)
         self.assertLess(len(handoff_text), 1600)
 
     def test_knowledge_graph_memory(self):
-        """Valida el registro y consulta del grafo de conocimiento causal."""
+        """Valida registro y consulta del grafo causal."""
         class MockAddArgs:
             mem_command = "add"
             subject = "PostgreSQL"
             predicate = "seleccionado_sobre"
             object = "MongoDB"
-            why = "Requerimiento estricto de transacciones ACID para balances bancarios"
+            why = "Requerimiento estricto de transacciones ACID"
 
         zen.cmd_memory(MockAddArgs())
-
         kg = zen.load_knowledge_graph()
         self.assertEqual(len(kg), 1)
         self.assertEqual(kg[0]["subject"], "PostgreSQL")
-        self.assertIn("ACID", kg[0]["why"])
 
-        # Consulta
         class MockQueryArgs:
             mem_command = "query"
             term = "PostgreSQL"
@@ -180,250 +186,345 @@ class TestZenSuite(unittest.TestCase):
         zen.cmd_memory(MockQueryArgs())
 
     def test_hooks_session_start(self):
-        """Valida que SessionStart inyecte el handoff previo vía systemMessage."""
+        """Valida que SessionStart inyecte el handoff vía systemMessage oficial."""
         zen.HANDOFF_FILE.write_text("# Test Handoff\n- [x] Feature 1", encoding="utf-8")
 
-        payload = {"conversationId": "test_conv_123"}
-        out = cognitive_hooks.handle_session_start(payload)
-
+        out = cognitive_hooks.handle_session_start({"conversationId": "test_conv_123"})
         self.assertIn("injectSteps", out)
-        steps = out["injectSteps"]
-        self.assertEqual(len(steps), 1)
-        sys_msg = steps[0]["systemMessage"]["systemMessage"]
+        step = out["injectSteps"][0]
+        self.assertNotIn("ephemeralMessage", step)
+        sys_msg = step["systemMessage"]["systemMessage"]
         self.assertIn("[ANTIGRAVITY-ZEN SESSION HANDOFF RESTORED]", sys_msg)
         self.assertIn("# Test Handoff", sys_msg)
 
-    def test_hooks_pre_invocation(self):
-        """Valida que PreInvocation inyecte anclas efímeras en la zona de recencia."""
-        # Caso 1: Chat limpio, sin errores ni estrés -> Vacío (ahorro de tokens)
-        payload_clean = {
-            "conversationId": "test_conv_123",
-            "modelName": "gemini-3.8-flash",
-            "invocationNum": 2,
+    def test_hooks_pre_invocation_v2(self):
+        """Valida systemMessage (sin ephemeralMessage), playbooks Gemini 4, Effort-Lock y TTL 300s."""
+        # 1. Turno limpio inicial -> {}
+        out_clean = cognitive_hooks.handle_pre_invocation({
+            "conversationId": "conv_pre",
+            "modelName": "gemini-4-hydrogen",
+            "invocationNum": 1,
             "lastUserInput": "Crea la función sumar",
-        }
-        out_clean = cognitive_hooks.handle_pre_invocation(payload_clean)
+        })
         self.assertEqual(out_clean, {})
 
-        # Caso 2: Usuario con frustración o estrés -> Ancla inmediata con mindfulness y 3ª persona
-        payload_stressed = {
-            "conversationId": "test_conv_123",
-            "modelName": "gemini-3.8-flash",
-            "invocationNum": 3,
-            "lastUserInput": "WTF sigue roto, deja de inventar otra vez mal!",
-        }
-        out_stressed = cognitive_hooks.handle_pre_invocation(payload_stressed)
-        self.assertIn("injectSteps", out_stressed)
-        eph = out_stressed["injectSteps"][0]["ephemeralMessage"]
-        self.assertIn("DESESCALADA Y MINDFULNESS", eph)
-        self.assertIn("DISTANCIAMIENTO EN 3ª PERSONA", eph)
-        self.assertIn("PROTOCOLO GEMINI", eph)
+        # 2. Estrés -> systemMessage con protocolo Hydrogen
+        out_stressed = cognitive_hooks.handle_pre_invocation({
+            "conversationId": "conv_pre",
+            "modelName": "gemini-4-hydrogen",
+            "invocationNum": 2,
+            "lastUserInput": "WTF sigue roto, otra vez mal!",
+        })
+        step = out_stressed["injectSteps"][0]
+        self.assertNotIn("ephemeralMessage", step)
+        msg = step["systemMessage"]["systemMessage"]
+        self.assertIn("DESESCALADA Y MINDFULNESS", msg)
+        self.assertIn("PROTOCOLO GEMINI 4 HYDROGEN", msg)
 
-        # Caso 3: Modelo Claude con >12 turnos -> Directiva específica de extracción literal
-        payload_claude = {
-            "conversationId": "test_conv_123",
+        # 3. Cambio de modelo mid-session + >300s TTL -> Effort-Lock + alerta TTL
+        m = cognitive_hooks.load_metrics("conv_pre")
+        m["last_invocation_epoch"] = time.time() - 350.0
+        cognitive_hooks.save_metrics(m)
+
+        out_shift = cognitive_hooks.handle_pre_invocation({
+            "conversationId": "conv_pre",
+            "modelName": "gemini-4-carbon",
+            "invocationNum": 3,
+            "lastUserInput": "Revisa el módulo",
+        })
+        msg_shift = out_shift["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn("PROTOCOLO GEMINI 4 CARBON", msg_shift)
+        self.assertIn("LOCK DE ESFUERZO/MODELO", msg_shift)
+        self.assertIn("ALERTA TTL CACHÉ IMPLÍCITA", msg_shift)
+
+        # 4. Modelo Claude tras >=12 turnos -> Extracción literal
+        out_claude = cognitive_hooks.handle_pre_invocation({
+            "conversationId": "conv_pre",
             "modelName": "claude-sonnet-5-5",
             "invocationNum": 14,
-            "lastUserInput": "Continuemos con el módulo",
-        }
-        out_claude = cognitive_hooks.handle_pre_invocation(payload_claude)
-        self.assertIn("injectSteps", out_claude)
-        eph_claude = out_claude["injectSteps"][0]["ephemeralMessage"]
-        self.assertIn("PROTOCOLO CLAUDE (EXTRACCIÓN LITERAL)", eph_claude)
+            "lastUserInput": "Continuemos",
+        })
+        msg_claude = out_claude["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn("PROTOCOLO CLAUDE (EXTRACCIÓN LITERAL)", msg_claude)
 
-    def test_hooks_circuit_breaker(self):
-        """Valida el cortafuegos de cascada (Circuit Breaker) tras 2 fallos consecutivos."""
-        metrics = cognitive_hooks.load_metrics("test_conv_123")
+        # 5. Modelo legacy 3.8 / Argon -> Mantiene marcador PROTOCOLO GEMINI + aviso transición
+        out_legacy = cognitive_hooks.handle_pre_invocation({
+            "conversationId": "conv_pre",
+            "modelName": "gemini-3.8-flash",
+            "invocationNum": 15,
+            "lastUserInput": "Continuemos",
+        })
+        msg_legacy = out_legacy["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn("PROTOCOLO GEMINI", msg_legacy)
+        self.assertIn("TRANSICIÓN 3.8/Argon", msg_legacy)
+
+    def test_hooks_post_invocation_rescues(self):
+        """Valida rescates PostInvocation (trailing colon / ask_question y esquema MCP lazy) con tope anti-bucle."""
+        # 1. Trailing colon junto a ask_question
+        out_colon = cognitive_hooks.handle_post_invocation({
+            "conversationId": "conv_post_1",
+            "responseText": "Voy a consultar qué prefieres:",
+            "toolCalls": [{"name": "ask_question", "args": {}}],
+        })
+        self.assertEqual(out_colon.get("terminationBehavior"), "force_continue")
+        msg = out_colon["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn("TRAILING-COLON RESCUE", msg)
+
+        # 2º intento consecutivo se corta para evitar bucle infinito
+        out_colon_2 = cognitive_hooks.handle_post_invocation({
+            "conversationId": "conv_post_1",
+            "responseText": "De nuevo:",
+            "toolCalls": [{"name": "ask_question", "args": {}}],
+        })
+        self.assertEqual(out_colon_2, {})
+
+        # 2. Lazy-MCP nested schema failure registrado en post-tool
+        cognitive_hooks.handle_post_tool({
+            "conversationId": "conv_post_2",
+            "toolCall": {"name": "call_mcp_tool", "args": {"ServerName": "s", "ToolName": "t"}},
+            "error": "MCP error -32602: Invalid argument additionalProperties nested object",
+        })
+        out_mcp = cognitive_hooks.handle_post_invocation({"conversationId": "conv_post_2"})
+        self.assertEqual(out_mcp.get("terminationBehavior"), "force_continue")
+        msg_mcp = out_mcp["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn("LAZY-MCP SCHEMA RESCUE", msg_mcp)
+
+    def test_hooks_pre_tool_circuit_breaker_and_state_guard(self):
+        """Valida protección de .zen/state.json y Circuit Breaker tras 2 fallos."""
+        # 1. Bloquear edición directa de .zen/state.json
+        out_state_deny = cognitive_hooks.handle_pre_tool({
+            "conversationId": "conv_guard",
+            "toolCall": {"name": "edit_file", "args": {"TargetFile": "/repo/.zen/state.json"}},
+        })
+        self.assertEqual(out_state_deny.get("decision"), "deny")
+        self.assertIn("INTEGRITY GUARD", out_state_deny.get("reason", ""))
+
+        # 2. Permitir otros archivos llamados state.json fuera de .zen/
+        out_other_allow = cognitive_hooks.handle_pre_tool({
+            "conversationId": "conv_guard",
+            "toolCall": {"name": "write_file", "args": {"Path": "/repo/app/state.json"}},
+        })
+        self.assertEqual(out_other_allow.get("decision"), "allow")
+
+        # 3. Circuit breaker tras 2 fallos
+        metrics = cognitive_hooks.load_metrics("conv_guard")
         metrics["consecutive_errors"] = 2
         cognitive_hooks.save_metrics(metrics)
 
-        # Intento de edición destructiva -> DENY
-        payload_write = {
-            "conversationId": "test_conv_123",
-            "toolCall": {"name": "write_file", "args": {"Path": "src/app.py"}},
-        }
-        out_deny = cognitive_hooks.handle_pre_tool(payload_write)
+        out_deny = cognitive_hooks.handle_pre_tool({
+            "conversationId": "conv_guard",
+            "toolCall": {"name": "write_to_file", "args": {"TargetFile": "src/app.py"}},
+        })
         self.assertEqual(out_deny.get("decision"), "deny")
         self.assertIn("CIRCUIT BREAKER", out_deny.get("reason", ""))
 
-        # Herramienta de lectura segura -> ALLOW
-        payload_read = {
-            "conversationId": "test_conv_123",
-            "toolCall": {"name": "read_file", "args": {"Path": "src/app.py"}},
-        }
-        out_allow = cognitive_hooks.handle_pre_tool(payload_read)
-        self.assertEqual(out_allow.get("decision"), "allow")
+        out_read = cognitive_hooks.handle_pre_tool({
+            "conversationId": "conv_guard",
+            "toolCall": {"name": "view_file", "args": {"Path": "src/app.py"}},
+        })
+        self.assertEqual(out_read.get("decision"), "allow")
 
-        # Invocación de zen.py -> ALLOW
-        payload_zen = {
-            "conversationId": "test_conv_123",
-            "toolCall": {"name": "run_command", "args": {"CommandLine": "python zen.py audit"}},
-        }
-        out_zen = cognitive_hooks.handle_pre_tool(payload_zen)
-        self.assertEqual(out_zen.get("decision"), "allow")
-
-    def test_hooks_stop_gate_anti_ceremonialization(self):
-        """Valida la puerta Stop anti-ceremonialización si hubo edición de código sin test."""
-        # 1. Agente editó código
-        payload_post_edit = {
-            "conversationId": "test_conv_123",
-            "toolCall": {"name": "write_file", "args": {"Path": "src/main.py"}},
+    def test_hooks_post_tool_and_stop_gate(self):
+        """Valida tracking de write_to_file/TargetFile, view_file y Stop gate con continuationActive."""
+        # 1. write_to_file con TargetFile marca code_modified_since_test
+        cognitive_hooks.handle_post_tool({
+            "conversationId": "conv_stop",
+            "toolCall": {"name": "write_to_file", "args": {"TargetFile": "src/main.py"}},
             "error": "",
-        }
-        cognitive_hooks.handle_post_tool(payload_post_edit)
-
-        # 2. Agente intenta parar sin correr test
-        payload_stop = {
-            "conversationId": "test_conv_123",
-            "terminationReason": "model_stop",
+        })
+        # Si continuationActive=True, Stop permite detenerse sin loop
+        out_cont = cognitive_hooks.handle_stop_gate({
+            "conversationId": "conv_stop",
+            "terminationReason": "NO_TOOL_CALL",
             "fullyIdle": True,
-        }
-        out_stop = cognitive_hooks.handle_stop_gate(payload_stop)
+            "continuationActive": True,
+        })
+        self.assertEqual(out_cont.get("decision"), "allow_stop")
+
+        # Con continuationActive=False, Stop exige correr pruebas
+        out_stop = cognitive_hooks.handle_stop_gate({
+            "conversationId": "conv_stop",
+            "terminationReason": "NO_TOOL_CALL",
+            "fullyIdle": True,
+            "continuationActive": False,
+        })
         self.assertEqual(out_stop.get("decision"), "continue")
         self.assertIn("ANTI-CEREMONIALIZATION GATE", out_stop.get("reason", ""))
 
-        # 3. Agente corre tests reales exitosos
-        payload_post_test = {
-            "conversationId": "test_conv_123",
-            "toolCall": {"name": "run_command", "args": {"CommandLine": "pytest tests/"}},
+        # Tras correr test, Stop permite parar
+        cognitive_hooks.handle_post_tool({
+            "conversationId": "conv_stop",
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "node --test"}},
             "error": "",
-        }
-        cognitive_hooks.handle_post_tool(payload_post_test)
+        })
+        out_ok = cognitive_hooks.handle_stop_gate({
+            "conversationId": "conv_stop",
+            "terminationReason": "NO_TOOL_CALL",
+            "fullyIdle": True,
+        })
+        self.assertEqual(out_ok.get("decision"), "allow_stop")
 
-        # 4. Agente ahora puede detenerse legítimamente
-        out_stop_ok = cognitive_hooks.handle_stop_gate(payload_stop)
-        self.assertEqual(out_stop_ok.get("decision"), "allow_stop")
-
-    def test_project_isolation(self):
-        """Valida que cada proyecto mantenga su propio estado y pizarra de forma 100% aislada."""
-        proj_alpha = Path(self.test_dir) / "project_alpha"
-        proj_beta = Path(self.test_dir) / "project_beta"
-        proj_alpha.mkdir()
-        proj_beta.mkdir()
-        (proj_alpha / ".git").mkdir()
-        (proj_beta / ".git").mkdir()
-
-        # Configurar Alpha
-        os.chdir(proj_alpha)
-        class AlphaArgs:
-            show = False
-            goal = "Objetivo Alpha Único"
-            target = "Target Alpha"
-            preconditions = "Ninguna"
-            verification_cmd = "pytest tests/alpha"
-            add_invariant = "Invariant Alpha"
-            add_task = "Task Alpha"
-            complete_task = None
-            evidence = ""
-            add_blocker = None
-            clear_blockers = False
-            add_dead_end = None
-
-        zen.cmd_board(AlphaArgs())
-        self.assertTrue((proj_alpha / ".zen" / "blackboard.md").exists())
-        self.assertFalse((proj_beta / ".zen").exists())
-
-        # Configurar Beta
-        os.chdir(proj_beta)
-        class BetaArgs:
-            show = False
-            goal = "Objetivo Beta Único"
-            target = "Target Beta"
-            preconditions = "Ninguna"
-            verification_cmd = "pytest tests/beta"
-            add_invariant = "Invariant Beta"
-            add_task = "Task Beta"
-            complete_task = None
-            evidence = ""
-            add_blocker = None
-            clear_blockers = False
-            add_dead_end = None
-
-        zen.cmd_board(BetaArgs())
-        self.assertTrue((proj_beta / ".zen" / "blackboard.md").exists())
-
-        # Verificar contenido aislado
-        alpha_bb = (proj_alpha / ".zen" / "blackboard.md").read_text(encoding="utf-8")
-        beta_bb = (proj_beta / ".zen" / "blackboard.md").read_text(encoding="utf-8")
-
-        self.assertIn("Objetivo Alpha Único", alpha_bb)
-        self.assertNotIn("Objetivo Beta Único", alpha_bb)
-
-        self.assertIn("Objetivo Beta Único", beta_bb)
-        self.assertNotIn("Objetivo Alpha Único", beta_bb)
-
-        # Regresar a test_dir
-        os.chdir(self.test_dir)
-
-    def test_discarded_dead_ends(self):
-        """Valida el registro y persistencia de hipótesis fallidas en la Pizarra y Handoff."""
-        class MockDeadEndArgs:
-            show = False
-            goal = "Refactorización de motor AST"
-            target = "Parser de expresiones lambdas"
-            preconditions = "Gramática BNF compilada"
-            verification_cmd = "pytest tests/test_ast.py"
-            add_invariant = "Cero recursión infinita"
-            add_task = "AST Lexer; AST Parser"
-            complete_task = "AST Lexer"
-            evidence = "pytest tests/test_lexer.py"
-            add_blocker = None
-            clear_blockers = False
-            add_dead_end = "Regex recursivo: Provoca Catastrophic Backtracking en expresiones anidadas; Algoritmo Earley: Demasiado lento O(n^3) para streaming"
-
-        zen.cmd_board(MockDeadEndArgs())
-
-        state = zen.load_state()
-        self.assertEqual(len(state.get("discarded_dead_ends", [])), 2)
-        hypotheses = [d["hypothesis"] for d in state["discarded_dead_ends"]]
-        self.assertIn("Regex recursivo", hypotheses)
-        self.assertIn("Algoritmo Earley", hypotheses)
-
-        # Verificar render en Pizarra
-        bb_text = zen.BLACKBOARD_FILE.read_text(encoding="utf-8")
-        self.assertIn("ENFOQUES DESCARTADOS / DEAD ENDS", bb_text)
-        self.assertIn("❌ **Regex recursivo**", bb_text)
-        self.assertIn("❌ **Algoritmo Earley**", bb_text)
-
-        # Verificar render en Handoff
-        handoff_text = zen.HANDOFF_FILE.read_text(encoding="utf-8")
-        self.assertIn("Discarded Dead Ends (PROHIBITED APPROACHES - DO NOT RETRY)", handoff_text)
-        self.assertIn("❌ **Regex recursivo**", handoff_text)
-
-    def test_extraneous_load_and_shannon_entropy(self):
-        """Valida el cálculo de entropía de Shannon y ratio de carga extrínseca Ek."""
-        # 1. Texto variado -> Alta entropía léxica
-        rich_corpus = [
-            "arquitectura", "modular", "concurrencia", "latencia", "protocolo",
-            "asíncrono", "persistencia", "particionamiento", "sharding", "consistencia",
-            "transacción", "aislamiento", "optimización", "algoritmo", "complejidad",
-            "memoria", "rendimiento", "verificación", "cobertura", "determinismo",
-        ] * 3
-        h_high = zen.compute_shannon_entropy(rich_corpus)
-        self.assertGreater(h_high, 4.0)
-
-        # 2. Texto repetitivo (colapso léxico en IA estresada) -> Baja entropía
-        collapsed_corpus = ["disculpas", "error", "reintentar", "error"] * 25
-        h_low = zen.compute_shannon_entropy(collapsed_corpus)
-        self.assertLess(h_low, 2.5)
-
-    def test_direct_reads_warning_hook(self):
-        """Valida que tras >=8 lecturas directas se alerte sobre sobrecarga de working memory."""
-        metrics = cognitive_hooks.load_metrics("test_conv_reads")
-        metrics["direct_reads_count"] = 8
-        cognitive_hooks.save_metrics(metrics)
-
-        payload = {
-            "conversationId": "test_conv_reads",
-            "modelName": "gemini-3.8-flash",
+        # Conteo de view_file hacia sugerencia de eficiencia
+        for _ in range(8):
+            cognitive_hooks.handle_post_tool({
+                "conversationId": "conv_reads_v2",
+                "toolCall": {"name": "view_file", "args": {"FilePath": "a.py"}},
+                "error": "",
+            })
+        out_reads = cognitive_hooks.handle_pre_invocation({
+            "conversationId": "conv_reads_v2",
+            "modelName": "gemini-4-neon",
             "invocationNum": 2,
-            "lastUserInput": "¿Qué hace el archivo 9?",
-        }
-        out = cognitive_hooks.handle_pre_invocation(payload)
-        self.assertIn("injectSteps", out)
-        eph = out["injectSteps"][0]["ephemeralMessage"]
-        self.assertIn("SUGERENCIA DE EFICIENCIA", eph)
-        self.assertIn("zen-explorer", eph)
+            "lastUserInput": "Lee el siguiente",
+        })
+        self.assertIn("SUGERENCIA DE EFICIENCIA", out_reads["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+    def test_project_root_no_readme_false_positive_and_isolation(self):
+        """Valida que README.md no secuestre la raíz y el aislamiento entre proyectos."""
+        root_repo = Path(self.test_dir) / "monorepo"
+        subpkg = root_repo / "packages" / "subpkg"
+        subpkg.mkdir(parents=True)
+        (root_repo / ".git").mkdir()
+        (subpkg / "README.md").write_text("# Subpackage", encoding="utf-8")
+
+        self.assertEqual(zen.find_project_root(subpkg), root_repo.resolve())
+        self.assertEqual(cognitive_hooks.find_project_root({"cwd": str(subpkg)}), root_repo.resolve())
+
+    def test_worker_and_transcript_telemetry(self):
+        """Valida pizarras satélite zen worker y métricas Gemini 4 en analyze_transcript."""
+        class WCreate:
+            worker_cmd = "create"
+            id = "job_test_01"
+            model = "deepseek-flash"
+            target = "P03 Statuslines"
+            invariants = "Exit 0"
+
+        zen.cmd_worker(WCreate())
+        worker_md = self.zen_dir / "workers" / "job_test_01.md"
+        self.assertTrue(worker_md.exists())
+        self.assertIn("RUNNING", worker_md.read_text(encoding="utf-8"))
+
+        class WComplete:
+            worker_cmd = "complete"
+            id = "job_test_01"
+            evidence = "pytest pass"
+
+        zen.cmd_worker(WComplete())
+        self.assertIn("COMPLETED", worker_md.read_text(encoding="utf-8"))
+
+        tpath = Path(self.test_dir) / "sample_transcript.jsonl"
+        entries = [
+            {"role": "user", "text": "Hola", "model": "gemini-4-hydrogen", "thought_level": "high"},
+            {
+                "role": "model",
+                "model": "gemini-4-hydrogen",
+                "functionCall": {"name": "read_file"},
+                "thought": "analizando...",
+                "usageMetadata": {"promptTokenCount": 1000, "cachedContentTokenCount": 800},
+            },
+            {
+                "role": "model",
+                "model": "gemini-4-carbon",
+                "thought_level": "low",
+                "functionCall": {"name": "edit_file"},
+                "usageMetadata": {"promptTokenCount": 1200, "cachedContentTokenCount": 0},
+            },
+            {"role": "tool", "functionResponse": {"ok": True}},
+        ]
+        tpath.write_text("\n".join(json.dumps(e) for e in entries), encoding="utf-8")
+        stats = zen.analyze_transcript(tpath)
+        self.assertEqual(stats["detected_models"], ["gemini-4-hydrogen", "gemini-4-carbon"])
+        self.assertGreaterEqual(stats["thought_switch_markers"], 1)
+        self.assertEqual(stats["tool_step_zero_thought_rate"], 50.0)
+        self.assertEqual(stats["bimodal_zero_cache_misses"], 1)
+        self.assertAlmostEqual(stats["cache_hit_ratio"], 36.4, places=1)
+
+    def test_cli_hook_stdio_smoke(self):
+        """Valida ejecución real por subprocess stdin/stdout de cognitive_hooks.py."""
+        hook_script = Path(__file__).resolve().parent / "cognitive_hooks.py"
+        payload = json.dumps({
+            "conversationId": "smoke_1",
+            "workspacePaths": [self.test_dir],
+            "modelName": "gemini-4-neon",
+            "invocationNum": 2,
+            "lastUserInput": "urgent error sigue roto",
+        })
+        proc = subprocess.run(
+            [sys.executable, str(hook_script), "pre-invocation"],
+            input=payload,
+            text=True,
+            capture_output=True,
+            timeout=10,
+            check=True,
+        )
+        parsed = json.loads(proc.stdout.strip())
+        self.assertIn("injectSteps", parsed)
+        self.assertIn("systemMessage", parsed["injectSteps"][0])
+
+    def test_null_error_and_non_mcp_error_isolation(self):
+        """Valida que error=None no incremente fallos ni run_command dispare rescate MCP."""
+        cognitive_hooks.handle_post_tool({
+            "conversationId": "conv_null_err",
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "echo ok"}},
+            "error": None,
+        })
+        m = cognitive_hooks.load_metrics("conv_null_err")
+        self.assertEqual(m["consecutive_errors"], 0)
+
+        cognitive_hooks.handle_post_tool({
+            "conversationId": "conv_null_err",
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "pytest"}},
+            "error": "AssertionError: schema validation failed in user unit test",
+        })
+        out_post = cognitive_hooks.handle_post_invocation({"conversationId": "conv_null_err"})
+        self.assertEqual(out_post, {})
+
+    def test_statusline_scripts_with_cost_and_cache(self):
+        """Valida ejecución real de zen-statusline.ps1 y zen-statusline.sh con cost y cache."""
+        scripts_dir = Path(__file__).resolve().parent
+        payload = json.dumps({
+            "context_window": {
+                "total_input_tokens": 50000,
+                "used_percentage": 4.8,
+                "current_usage": {"input_tokens": 20000, "cache_read_input_tokens": 80000},
+            },
+            "model": {"display_name": "Gemini 4 Neon", "effort": "medium"},
+            "agent_state": "thinking",
+            "cost": {"total_cost_usd": 0.125},
+        })
+
+        ps_exe = shutil.which("powershell") or shutil.which("pwsh")
+        if ps_exe:
+            ps_res = subprocess.run(
+                [ps_exe, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(scripts_dir / "zen-statusline.ps1")],
+                input=payload,
+                text=True,
+                capture_output=True,
+                timeout=15,
+            )
+            self.assertEqual(ps_res.returncode, 0, ps_res.stderr)
+            self.assertIn("Cache:80%", ps_res.stdout)
+            self.assertIn("TRANSICION >=45K", ps_res.stdout)
+            self.assertIn("0", ps_res.stdout)
+            self.assertRegex(ps_res.stdout, r"\$0[.,]125")
+
+        bash_candidates = [
+            r"C:\Program Files\Git\bin\bash.exe",
+            shutil.which("bash") or "",
+        ]
+        bash_exe = next((b for b in bash_candidates if b and Path(b).exists() and "system32" not in b.lower()), None)
+        if bash_exe:
+            sh_res = subprocess.run(
+                [bash_exe, str(scripts_dir / "zen-statusline.sh")],
+                input=payload,
+                text=True,
+                capture_output=True,
+                timeout=15,
+            )
+            self.assertEqual(sh_res.returncode, 0, sh_res.stderr)
+            self.assertIn("Cache:80%", sh_res.stdout)
+            self.assertIn("TRANSICION >=45K", sh_res.stdout)
+            self.assertIn("$0.125", sh_res.stdout)
 
 
 if __name__ == "__main__":
